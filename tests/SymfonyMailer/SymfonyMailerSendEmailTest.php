@@ -14,6 +14,7 @@ use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email as MimeEmail;
+use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Tanigami\ValueObjects\Web\Email;
 use Tanigami\ValueObjects\Web\EmailAddress;
 use Tanigami\ValueObjects\Web\EmailAttachment;
@@ -162,5 +163,24 @@ class SymfonyMailerSendEmailTest extends TestCase
         $message = new MimeEmail;
         $message->to('email..@docomo.ne.jp');
         $this->assertTrue(true);
+    }
+
+    /**
+     * @dataProvider totallyWrongEmailAddresses
+     */
+    public function testItStillDisallowsTotallyWrongEmailAddress(string $address)
+    {
+        new SymfonyMailerSendEmail(Mockery::mock(MailerInterface::class));
+
+        $this->expectException(RfcComplianceException::class);
+        new Address($address);
+    }
+
+    public static function totallyWrongEmailAddresses(): array
+    {
+        return [
+            'no at sign' => ['ThisIsNotEmailAddressAtAll'],
+            'no dot in domain' => ['ThisIsNot@EmailAddress@AtAll'],
+        ];
     }
 }
