@@ -63,13 +63,13 @@ abstract class SendEmail
 
     /**
      * @param Email $email
-     * @return string[]
+     * @return string[] To・Cc・Bcc の宛先。重複は除く
      */
     protected function recipientsOf(Email $email): array
     {
-        return array_map(function (EmailAddress $emailAddress) {
+        return array_values(array_unique(array_map(function (EmailAddress $emailAddress) {
             return $emailAddress->emailAddress();
-        }, array_merge($email->tos(), $email->ccs(), $email->bccs()));
+        }, array_merge($email->tos(), $email->ccs(), $email->bccs()))));
     }
 
     /**

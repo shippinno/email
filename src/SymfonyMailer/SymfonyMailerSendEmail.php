@@ -15,7 +15,9 @@ use Throwable;
 use Egulias\EmailValidator\EmailValidator;
 use Egulias\EmailValidator\Validation\EmailValidation;
 use ReflectionProperty;
+use DateTimeImmutable;
 use Symfony\Component\Mailer\Envelope;
+use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\Email as MimeEmail;
@@ -120,14 +122,36 @@ class SymfonyMailerSendEmail extends SendEmail
      */
     private function sendToEachRecipient(MailerInterface $mailer, MimeEmail $message, Address $sender, array $recipients): int
     {
+        try {
+            $message->ensureValidity();
+        } catch (Throwable $e) {
+            throw new EmailNotSentException([], $e);
+        }
+        // 宛先ごとに Message-ID と Date が変わらないよう、先に決めておく
+        $message->getHeaders()->addIdHeader('Message-ID', $message->generateMessageId());
+        $message->date(new DateTimeImmutable);
+
         $failedRecipients = [];
         $lastError = null;
-        foreach ($recipients as $recipient) {
+        foreach ($recipients as $index => $recipient) {
             try {
                 $mailer->send($message, new Envelope($sender, [new Address($recipient)]));
-            } catch (Throwable $e) {
-                $failedRecipients[] = $recipient;
+            } catch (UnexpectedResponseException $e) {
+                // サーバーが応答を返した失敗（RCPT TO の拒否など）は、その宛先だけの失敗として次の宛先に進む。
+                // 421 はサーバーが接続を切るので、接続の失敗と同じに扱う。
+                // UnexpectedResponseException がない古い Symfony では下の Throwable に落ち、最初の失敗で残りを打ち切る（安全側）
                 $lastError = $e;
+                if (421 !== $e->getCode()) {
+                    $failedRecipients[] = $recipient;
+                    continue;
+                }
+                $failedRecipients = array_merge($failedRecipients, array_slice($recipients, $index));
+                break;
+            } catch (Throwable $e) {
+                // 接続や認証の失敗は残りの宛先でも同じなので、宛先の数だけ接続し直さずに残りをすべて失敗にする
+                $lastError = $e;
+                $failedRecipients = array_merge($failedRecipients, array_slice($recipients, $index));
+                break;
             }
         }
         if (count($failedRecipients) > 0) {
