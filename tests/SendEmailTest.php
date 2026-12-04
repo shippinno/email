@@ -24,6 +24,23 @@ class SendEmailTest extends TestCase
             $this->assertSame(5, $sendEmail->attempts);
         }
     }
+
+    public function testItThrowsTypeErrorWithoutAttemptingIfMaxAttemptsIsLessThanOne()
+    {
+        $email = new Email(
+            'subject',
+            'body',
+            new EmailAddress('from@example.com'),
+            [new EmailAddress('to@example.com')]
+        );
+        $sendEmail = new FailingSendEmail;
+        try {
+            $sendEmail->execute($email, 0);
+            $this->fail('TypeError was not thrown.');
+        } catch (\TypeError $e) {
+            $this->assertSame(0, $sendEmail->attempts);
+        }
+    }
 }
 
 class FailingSendEmail extends SendEmail
