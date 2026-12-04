@@ -142,10 +142,11 @@ class SymfonyMailerSendEmail extends SendEmail
             try {
                 $mailer->send($message, new Envelope($sender, [new Address($recipient)]));
             } catch (TransportExceptionInterface $e) {
-                // RCPT TO の拒否の応答コードなら、その宛先だけの失敗として次の宛先に進む。
-                // 接続直後の拒否（554 など）や 421 は残りの宛先でも同じなので、下と同じく打ち切る
+                // RCPT TO の拒否と確実に分かるときだけ、その宛先だけの失敗として次の宛先に進む。
+                // それ以外（接続直後の拒否、421、MAIL FROM や本文の拒否など）は残りの宛先でも同じなので、下と同じく打ち切る。
+                // 見分けられないときも打ち切る側に倒れるので、宛先の数だけ同じ失敗を繰り返すことはない
                 $lastError = $e;
-                if (in_array($e->getCode(), self::RECIPIENT_REJECTION_CODES, true)) {
+                if ($this->isRecipientRejection($e)) {
                     $failedRecipients[] = $recipient;
                     continue;
                 }
@@ -163,6 +164,18 @@ class SymfonyMailerSendEmail extends SendEmail
         }
 
         return count($recipients);
+    }
+
+    /**
+     * Symfony の SmtpTransport は、RCPT TO の応答が想定外のとき
+     * 'Expected response code "250/251/252" but got code "<code>"' という例外を投げる（7.4 で確認）。
+     * MAIL FROM（250）、DATA（354）、本文の送信（250）は期待するコードが違うので、これで RCPT TO と見分ける。
+     * Symfony が文言を変えたら一致しなくなり、打ち切る側（1 件の拒否で残りにも届かない）に倒れる
+     */
+    private function isRecipientRejection(TransportExceptionInterface $e): bool
+    {
+        return in_array($e->getCode(), self::RECIPIENT_REJECTION_CODES, true)
+            && str_starts_with($e->getMessage(), 'Expected response code "250/251/252" ');
     }
 
     /**
