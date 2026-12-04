@@ -46,7 +46,6 @@ abstract class SendEmail
                 throw $e;
             }
         }
-        return 0;
     }
 
     /**
