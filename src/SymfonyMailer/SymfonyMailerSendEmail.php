@@ -97,7 +97,7 @@ class SymfonyMailerSendEmail extends SendEmail
 
             return $this->countRecipientsOfEmail($email);
         } catch (Throwable $e) {
-            throw new EmailNotSentException([$e->getMessage()], $e);
+            throw new EmailNotSentException([], $e);
         }
     }
 
