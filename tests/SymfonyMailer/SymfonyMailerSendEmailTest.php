@@ -217,6 +217,68 @@ class SymfonyMailerSendEmailTest extends TestCase
         );
     }
 
+    public function testItStopsSendingToRemainingRecipientsIfSmtpServerIsUnreachable()
+    {
+        $smtpMailer = new RecordingMailer([], true);
+        $sendEmail = new SymfonyMailerSendEmailWithFakeSmtp(new RecordingMailer, $smtpMailer);
+        try {
+            $sendEmail->execute($this->emailToFourRecipients(), 1, $this->smtpConfiguration());
+            $this->fail('EmailNotSentException was not thrown.');
+        } catch (EmailNotSentException $e) {
+            // 接続や認証の失敗で宛先の数だけ接続し直さない
+            $this->assertCount(1, $smtpMailer->sent);
+            $this->assertSame(['to1@example.com', 'to2@example.com', 'cc@example.com', 'bcc@example.com'], $e->recipients());
+        }
+    }
+
+    public function testItSendsOnlyOnceToDuplicateRecipientThroughSmtpConfiguration()
+    {
+        $smtpMailer = new RecordingMailer;
+        $sendEmail = new SymfonyMailerSendEmailWithFakeSmtp(new RecordingMailer, $smtpMailer);
+        $email = new Email(
+            'SUBJECT',
+            'BODY',
+            new EmailAddress('from@example.com'),
+            [new EmailAddress('to@example.com')],
+            [],
+            [new EmailAddress('to@example.com'), new EmailAddress('bcc@example.com')]
+        );
+
+        $this->assertSame(2, $sendEmail->execute($email, 1, $this->smtpConfiguration()));
+        $this->assertSame([['to@example.com'], ['bcc@example.com']], $smtpMailer->envelopes());
+    }
+
+    public function testItSendsSameMessageIdToEachRecipientThroughSmtpConfiguration()
+    {
+        $smtpMailer = new RecordingMailer;
+        $sendEmail = new SymfonyMailerSendEmailWithFakeSmtp(new RecordingMailer, $smtpMailer);
+
+        $sendEmail->execute($this->emailToFourRecipients(), 1, $this->smtpConfiguration());
+
+        $messageIds = array_map(function (array $sent) {
+            return $sent['message']->getPreparedHeaders()->get('Message-ID')->getBodyAsString();
+        }, $smtpMailer->sent);
+        $this->assertCount(4, $messageIds);
+        $this->assertCount(1, array_unique($messageIds));
+    }
+
+    public function testItThrowsExceptionWithoutSendingIfEmailHasNoRecipientsThroughSmtpConfiguration()
+    {
+        $smtpMailer = new RecordingMailer;
+        $sendEmail = new SymfonyMailerSendEmailWithFakeSmtp(new RecordingMailer, $smtpMailer);
+        try {
+            $sendEmail->execute(
+                new Email('SUBJECT', 'BODY', new EmailAddress('from@example.com'), []),
+                1,
+                $this->smtpConfiguration()
+            );
+            $this->fail('EmailNotSentException was not thrown.');
+        } catch (EmailNotSentException $e) {
+            $this->assertSame([], $e->recipients());
+            $this->assertSame([], $smtpMailer->sent);
+        }
+    }
+
     private function emailToFourRecipients(): Email
     {
         return new Email(
