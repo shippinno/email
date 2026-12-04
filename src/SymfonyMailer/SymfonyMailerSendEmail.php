@@ -88,15 +88,13 @@ class SymfonyMailerSendEmail extends SendEmail
 
         try {
             $mailer->send($message);
+            $recipientCount = $this->countRecipientsOfEmail($email);
+            // 宛先・件名・本文は個人情報を含みうるので、ログには件数だけを残す
             $this->logger->debug('An email was successfully sent.', [
-                'to' => implode(', ', array_map(function (Address $address) {
-                    return $address->toString();
-                }, $message->getTo())),
-                'subject' => $message->getSubject(),
-                'body' => $message->getBody(),
+                'recipient_count' => $recipientCount,
             ]);
 
-            return $this->countRecipientsOfEmail($email);
+            return $recipientCount;
         } catch (Throwable $e) {
             throw new EmailNotSentException([], $e);
         }

@@ -40,7 +40,6 @@ abstract class SendEmail
                     continue;
                 }
                 $this->logger->debug(sprintf('Gave up sending an email after reattempting %d times.', $i), [
-                    'subject' => $email->subject(),
                     'exception' => $e,
                 ]);
                 throw $e;
