@@ -39,8 +39,12 @@ abstract class SendEmail
                 if ($i < $maxAttempts) {
                     continue;
                 }
+                // 例外のメッセージには SMTP サーバーの応答（宛先アドレスを含みうる）が入るので、クラスとコードだけを残す。
+                // 例外そのものは呼び出し側に投げ直す
+                $cause = $e->getPrevious() ?? $e;
                 $this->logger->debug(sprintf('Gave up sending an email after reattempting %d times.', $i), [
-                    'exception' => $e,
+                    'exception_class' => get_class($cause),
+                    'code' => $cause->getCode(),
                 ]);
                 throw $e;
             }
