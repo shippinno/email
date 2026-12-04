@@ -4,14 +4,11 @@
 
 `docker/php83` は shippinno/shippinno-php7.4 の `docker/php83`（`feature/php83-laravel11` のコミット `ad52754`）をそのまま写したもので、本体と同じ PHP・拡張・php.ini でテストできる。ここだけで書き換えず、本体側の変更に合わせて写し直す。
 
-手順は bash で実行する。社内の依存（`tanigami/value-objects`）は `repositories` に書いた GitHub のリポジトリから取得するので、GitHub のトークンを渡す。
+手順は bash で実行する。社内の依存（`tanigami/value-objects`）は `repositories` に書いた GitHub のリポジトリから取得するので、Composer に `Token (hidden):` と聞かれたら GitHub のトークンを入れる。トークンはコンテナの中の `/tmp/composer` にだけ保存され、`--rm` でコンテナごと消える。
 
 ```bash
-# 依存の取得（トークンは画面やファイルに残さない）
-read -rsp 'GitHub token: ' GH_TOKEN; echo
-docker compose run --rm -u "$(id -u):$(id -g)" -e COMPOSER_HOME=/tmp/composer \
-  -e COMPOSER_AUTH="{\"github-oauth\":{\"github.com\":\"$GH_TOKEN\"}}" php composer install
-unset GH_TOKEN
+# 依存の取得
+docker compose run --rm -u "$(id -u):$(id -g)" -e COMPOSER_HOME=/tmp/composer php composer install
 
 # テスト
 docker compose run --rm -u "$(id -u):$(id -g)" php vendor/bin/phpunit
