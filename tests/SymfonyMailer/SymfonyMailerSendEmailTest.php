@@ -7,6 +7,7 @@ use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use Shippinno\Email\EmailNotSentException;
 use Shippinno\Email\SmtpConfiguration;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\MailerInterface;
@@ -83,6 +84,48 @@ class SymfonyMailerSendEmailTest extends TestCase
             ->andThrow(new Exception);
         $sendEmail = new SymfonyMailerSendEmail($mailer);
         $sendEmail->execute($email);
+    }
+
+    public function testItThrowsExceptionWithoutRecipientsAndWithCauseIfSendingFails()
+    {
+        $email = new Email(
+            'SUBJECT',
+            'BODY',
+            new EmailAddress('from@example.com'),
+            [new EmailAddress('to@example.com')]
+        );
+        $cause = new Exception('Connection could not be established');
+        $mailer = Mockery::mock(MailerInterface::class);
+        $mailer
+            ->shouldReceive('send')
+            ->once()
+            ->andThrow($cause);
+        $sendEmail = new SymfonyMailerSendEmail($mailer);
+        try {
+            $sendEmail->execute($email);
+            $this->fail('EmailNotSentException was not thrown.');
+        } catch (EmailNotSentException $e) {
+            $this->assertSame([], $e->recipients());
+            $this->assertSame('Failed to send email.', $e->getMessage());
+            $this->assertSame($cause, $e->getPrevious());
+        }
+    }
+
+    public function testItReturnsNumberOfRecipientsIfSent()
+    {
+        $email = new Email(
+            'SUBJECT',
+            'BODY',
+            new EmailAddress('from@example.com'),
+            [new EmailAddress('to1@example.com'), new EmailAddress('to2@example.com')],
+            [new EmailAddress('cc@example.com')],
+            [new EmailAddress('bcc@example.com')]
+        );
+        $mailer = Mockery::mock(MailerInterface::class);
+        $mailer->shouldReceive('send')->once();
+        $sendEmail = new SymfonyMailerSendEmail($mailer);
+
+        $this->assertSame(4, $sendEmail->execute($email));
     }
 
     /** @test */
