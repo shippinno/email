@@ -11,6 +11,7 @@ use Shippinno\Email\EmailNotSentException;
 use Shippinno\Email\RecordingLogger;
 use Shippinno\Email\SmtpConfiguration;
 use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
@@ -217,9 +218,12 @@ class SymfonyMailerSendEmailTest extends TestCase
         );
     }
 
-    public function testItStopsSendingToRemainingRecipientsIfSmtpServerIsUnreachable()
+    /**
+     * @dataProvider failuresNotSpecificToRecipient
+     */
+    public function testItStopsSendingToRemainingRecipientsIfFailureIsNotSpecificToRecipient(\Throwable $failure)
     {
-        $smtpMailer = new RecordingMailer([], true);
+        $smtpMailer = new RecordingMailer([], $failure);
         $sendEmail = new SymfonyMailerSendEmailWithFakeSmtp(new RecordingMailer, $smtpMailer);
         try {
             $sendEmail->execute($this->emailToFourRecipients(), 1, $this->smtpConfiguration());
@@ -228,6 +232,41 @@ class SymfonyMailerSendEmailTest extends TestCase
             // 接続や認証の失敗で宛先の数だけ接続し直さない
             $this->assertCount(1, $smtpMailer->sent);
             $this->assertSame(['to1@example.com', 'to2@example.com', 'cc@example.com', 'bcc@example.com'], $e->recipients());
+        }
+    }
+
+    public static function failuresNotSpecificToRecipient(): array
+    {
+        return [
+            'unreachable' => [new TransportException('Connection could not be established with host "smtp.example.com".')],
+            'authentication failed' => [new TransportException('Failed to authenticate on SMTP server.', 535)],
+            'greeting rejected' => [new UnexpectedResponseException('Expected response code "220" but got code "554".', 554)],
+            'closing channel' => [new UnexpectedResponseException('Expected response code "250/251/252" but got code "421".', 421)],
+        ];
+    }
+
+    public function testItTreatsRejectionAsRecipientSpecificByReplyCodeEvenWithoutUnexpectedResponseException()
+    {
+        // UnexpectedResponseException がない Symfony では、応答コードの付いた TransportException になる
+        $smtpMailer = new class implements MailerInterface {
+            public array $recipients = [];
+
+            public function send(\Symfony\Component\Mime\RawMessage $message, ?\Symfony\Component\Mailer\Envelope $envelope = null): void
+            {
+                $recipient = $envelope->getRecipients()[0]->getAddress();
+                $this->recipients[] = $recipient;
+                if ('to2@example.com' === $recipient) {
+                    throw new TransportException('Expected response code "250/251/252" but got code "550".', 550);
+                }
+            }
+        };
+        $sendEmail = new SymfonyMailerSendEmailWithFakeSmtp(new RecordingMailer, $smtpMailer);
+        try {
+            $sendEmail->execute($this->emailToFourRecipients(), 1, $this->smtpConfiguration());
+            $this->fail('EmailNotSentException was not thrown.');
+        } catch (EmailNotSentException $e) {
+            $this->assertSame(['to2@example.com'], $e->recipients());
+            $this->assertSame(['to1@example.com', 'to2@example.com', 'cc@example.com', 'bcc@example.com'], $smtpMailer->recipients);
         }
     }
 

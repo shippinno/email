@@ -3,7 +3,6 @@
 namespace Shippinno\Email\SymfonyMailer;
 
 use Symfony\Component\Mailer\Envelope;
-use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\Address;
@@ -11,7 +10,7 @@ use Symfony\Component\Mime\RawMessage;
 
 /**
  * send() の呼び出しを記録し、指定した宛先を 1 度だけ SMTP の RCPT TO と同じように拒否する。
- * $unreachable なら、接続できないときと同じように毎回失敗する
+ * $failure を渡すと、接続や認証の失敗と同じように毎回それを投げる
  */
 class RecordingMailer implements MailerInterface
 {
@@ -21,12 +20,12 @@ class RecordingMailer implements MailerInterface
     /** @var string[] */
     private array $rejectOnce;
 
-    private bool $unreachable;
+    private ?\Throwable $failure;
 
-    public function __construct(array $rejectOnce = [], bool $unreachable = false)
+    public function __construct(array $rejectOnce = [], ?\Throwable $failure = null)
     {
         $this->rejectOnce = $rejectOnce;
-        $this->unreachable = $unreachable;
+        $this->failure = $failure;
     }
 
     public function send(RawMessage $message, ?Envelope $envelope = null): void
@@ -39,8 +38,8 @@ class RecordingMailer implements MailerInterface
             'sender' => null === $envelope ? null : $envelope->getSender()->getAddress(),
             'recipients' => $recipients,
         ];
-        if ($this->unreachable) {
-            throw new TransportException('Connection could not be established with host "smtp.example.com".');
+        if (null !== $this->failure) {
+            throw $this->failure;
         }
         foreach ($recipients ?? [] as $recipient) {
             $index = array_search($recipient, $this->rejectOnce, true);
