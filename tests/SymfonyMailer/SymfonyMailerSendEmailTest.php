@@ -11,7 +11,6 @@ use Shippinno\Email\EmailNotSentException;
 use Shippinno\Email\RecordingLogger;
 use Shippinno\Email\SmtpConfiguration;
 use Symfony\Component\Mailer\Exception\TransportException;
-use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
@@ -240,14 +239,18 @@ class SymfonyMailerSendEmailTest extends TestCase
         return [
             'unreachable' => [new TransportException('Connection could not be established with host "smtp.example.com".')],
             'authentication failed' => [new TransportException('Failed to authenticate on SMTP server.', 535)],
-            'greeting rejected' => [new UnexpectedResponseException('Expected response code "220" but got code "554".', 554)],
-            'closing channel' => [new UnexpectedResponseException('Expected response code "250/251/252" but got code "421".', 421)],
+            'greeting rejected' => [new TransportException('Expected response code "220" but got code "554".', 554)],
+            'closing channel' => [new TransportException('Expected response code "250/251/252" but got code "421".', 421)],
+            // 550 や 552 は RCPT TO 以外（MAIL FROM、本文の送信）でも返る
+            'sender rejected' => [new TransportException('Expected response code "250" but got code "550", with message "550 5.7.1 Sender rejected".', 550)],
+            'message too large' => [new TransportException('Expected response code "250" but got code "552", with message "552 5.3.4 Message too big".', 552)],
+            'data rejected' => [new TransportException('Expected response code "354" but got code "554".', 554)],
         ];
     }
 
-    public function testItTreatsRejectionAsRecipientSpecificByReplyCodeEvenWithoutUnexpectedResponseException()
+    public function testItTreatsRcptToRejectionAsRecipientSpecific()
     {
-        // UnexpectedResponseException がない Symfony では、応答コードの付いた TransportException になる
+        // RCPT TO の拒否は、期待するコードが 250/251/252 の TransportException になる（UnexpectedResponseException がない Symfony でも同じ）
         $smtpMailer = new class implements MailerInterface {
             public array $recipients = [];
 
@@ -256,7 +259,7 @@ class SymfonyMailerSendEmailTest extends TestCase
                 $recipient = $envelope->getRecipients()[0]->getAddress();
                 $this->recipients[] = $recipient;
                 if ('to2@example.com' === $recipient) {
-                    throw new TransportException('Expected response code "250/251/252" but got code "550".', 550);
+                    throw new TransportException('Expected response code "250/251/252" but got code "550", with message "550 5.1.1 Recipient address rejected".', 550);
                 }
             }
         };

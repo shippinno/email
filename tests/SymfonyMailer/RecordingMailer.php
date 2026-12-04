@@ -3,7 +3,7 @@
 namespace Shippinno\Email\SymfonyMailer;
 
 use Symfony\Component\Mailer\Envelope;
-use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
+use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\RawMessage;
@@ -45,7 +45,7 @@ class RecordingMailer implements MailerInterface
             $index = array_search($recipient, $this->rejectOnce, true);
             if (false !== $index) {
                 unset($this->rejectOnce[$index]);
-                throw new UnexpectedResponseException('Expected response code "250/251/252" but got code "550".', 550);
+                throw new TransportException('Expected response code "250/251/252" but got code "550", with message "550 5.1.1 Recipient address rejected".', 550);
             }
         }
     }
