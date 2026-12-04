@@ -43,6 +43,8 @@ $sendEmail->execute(
 
 Pass a `SmtpConfiguration` as the third argument of `execute()` to send through another SMTP server instead of the default mailer. It is ignored when the second argument of the constructor is `true`.
 
+Through a `SmtpConfiguration`, the email is sent to each recipient (To, Cc and Bcc) in a separate SMTP transaction, with the headers unchanged. If the server rejects some recipients, the others still receive it, an `EmailNotSentException` lists the rejected ones in `recipients()`, and a reattempt is sent only to them. Through the default mailer, the email is sent once to all recipients.
+
 ```php
 use Shippinno\Email\SmtpConfiguration;
 
