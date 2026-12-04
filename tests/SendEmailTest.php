@@ -26,6 +26,38 @@ class SendEmailTest extends TestCase
         }
     }
 
+    public function testItRetriesWholeEmailIfFailedRecipientsAreUnknown()
+    {
+        $email = new Email(
+            'subject',
+            'body',
+            new EmailAddress('from@example.com'),
+            [new EmailAddress('a@example.com'), new EmailAddress('b@example.com')]
+        );
+        $sendEmail = new FailingSendEmail;
+        try {
+            $sendEmail->execute($email, 3);
+            $this->fail('EmailNotSentException was not thrown.');
+        } catch (EmailNotSentException $e) {
+            $this->assertSame([null, null, null], $sendEmail->recipientsOfAttempts);
+        }
+    }
+
+    public function testItResendsOnlyToRejectedRecipientsAndReturnsTotal()
+    {
+        $email = new Email(
+            'subject',
+            'body',
+            new EmailAddress('from@example.com'),
+            [new EmailAddress('a@example.com'), new EmailAddress('b@example.com')],
+            [new EmailAddress('c@example.com')]
+        );
+        $sendEmail = new PartiallyRejectingSendEmail(['b@example.com']);
+
+        $this->assertSame(3, $sendEmail->execute($email, 2));
+        $this->assertSame([null, ['b@example.com']], $sendEmail->recipientsOfAttempts);
+    }
+
     public function testItLogsOnlyClassAndCodeOfCauseWhenGivingUp()
     {
         $email = new Email(
@@ -71,10 +103,39 @@ class FailingSendEmail extends SendEmail
 {
     public $attempts = 0;
 
-    protected function doExecute(Email $email, SmtpConfiguration $smtpConfiguration = null): int
+    public array $recipientsOfAttempts = [];
+
+    protected function doExecute(Email $email, ?SmtpConfiguration $smtpConfiguration = null, ?array $recipients = null): int
     {
         $this->attempts += 1;
+        $this->recipientsOfAttempts[] = $recipients;
         throw new EmailNotSentException;
+    }
+}
+
+/**
+ * 1 回目は指定した宛先だけ拒否し、2 回目以降は渡された宛先すべてに送れたことにする
+ */
+class PartiallyRejectingSendEmail extends SendEmail
+{
+    public array $recipientsOfAttempts = [];
+
+    private array $rejected;
+
+    public function __construct(array $rejected)
+    {
+        parent::__construct();
+        $this->rejected = $rejected;
+    }
+
+    protected function doExecute(Email $email, ?SmtpConfiguration $smtpConfiguration = null, ?array $recipients = null): int
+    {
+        $this->recipientsOfAttempts[] = $recipients;
+        if (count($this->recipientsOfAttempts) === 1) {
+            throw new EmailNotSentException($this->rejected);
+        }
+
+        return count($recipients);
     }
 }
 
@@ -88,7 +149,7 @@ class RejectedSendEmail extends SendEmail
         $this->cause = $cause;
     }
 
-    protected function doExecute(Email $email, SmtpConfiguration $smtpConfiguration = null): int
+    protected function doExecute(Email $email, ?SmtpConfiguration $smtpConfiguration = null, ?array $recipients = null): int
     {
         throw new EmailNotSentException([], $this->cause);
     }

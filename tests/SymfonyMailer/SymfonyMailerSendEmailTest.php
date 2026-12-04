@@ -10,6 +10,7 @@ use ReflectionClass;
 use Shippinno\Email\EmailNotSentException;
 use Shippinno\Email\RecordingLogger;
 use Shippinno\Email\SmtpConfiguration;
+use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
@@ -151,6 +152,88 @@ class SymfonyMailerSendEmailTest extends TestCase
         ], $logger->records);
     }
 
+    public function testItSendsOnceToAllRecipientsThroughDefaultMailer()
+    {
+        $defaultMailer = new RecordingMailer;
+        $smtpMailer = new RecordingMailer;
+        $sendEmail = new SymfonyMailerSendEmailWithFakeSmtp($defaultMailer, $smtpMailer);
+
+        $this->assertSame(4, $sendEmail->execute($this->emailToFourRecipients()));
+        $this->assertSame([null], $defaultMailer->envelopes());
+        $this->assertSame([], $smtpMailer->sent);
+    }
+
+    public function testItSendsOnceToAllRecipientsThroughDefaultMailerIfSmtpConfigurationIsIgnored()
+    {
+        $defaultMailer = new RecordingMailer;
+        $smtpMailer = new RecordingMailer;
+        $sendEmail = new SymfonyMailerSendEmailWithFakeSmtp($defaultMailer, $smtpMailer, true);
+
+        $this->assertSame(4, $sendEmail->execute($this->emailToFourRecipients(), 1, $this->smtpConfiguration()));
+        $this->assertSame([null], $defaultMailer->envelopes());
+        $this->assertSame([], $smtpMailer->sent);
+    }
+
+    public function testItSendsToEachRecipientSeparatelyThroughSmtpConfiguration()
+    {
+        $defaultMailer = new RecordingMailer;
+        $smtpMailer = new RecordingMailer;
+        $sendEmail = new SymfonyMailerSendEmailWithFakeSmtp($defaultMailer, $smtpMailer);
+
+        $this->assertSame(4, $sendEmail->execute($this->emailToFourRecipients(), 1, $this->smtpConfiguration()));
+        $this->assertSame([], $defaultMailer->sent);
+        $this->assertSame([['to1@example.com'], ['to2@example.com'], ['cc@example.com'], ['bcc@example.com']], $smtpMailer->envelopes());
+        foreach ($smtpMailer->sent as $sent) {
+            $this->assertSame('from@example.com', $sent['sender']);
+            // ヘッダーは宛先ごとに変えず、元のメールのまま
+            $this->assertEquals([new Address('to1@example.com'), new Address('to2@example.com')], $sent['message']->getTo());
+            $this->assertEquals([new Address('cc@example.com')], $sent['message']->getCc());
+        }
+    }
+
+    public function testItDeliversToOthersAndReportsRejectedRecipientThroughSmtpConfiguration()
+    {
+        $smtpMailer = new RecordingMailer(['to2@example.com']);
+        $sendEmail = new SymfonyMailerSendEmailWithFakeSmtp(new RecordingMailer, $smtpMailer);
+        try {
+            $sendEmail->execute($this->emailToFourRecipients(), 1, $this->smtpConfiguration());
+            $this->fail('EmailNotSentException was not thrown.');
+        } catch (EmailNotSentException $e) {
+            $this->assertSame(['to2@example.com'], $e->recipients());
+            $this->assertInstanceOf(TransportException::class, $e->getPrevious());
+            $this->assertSame([['to1@example.com'], ['to2@example.com'], ['cc@example.com'], ['bcc@example.com']], $smtpMailer->envelopes());
+        }
+    }
+
+    public function testItResendsOnlyToRejectedRecipientThroughSmtpConfiguration()
+    {
+        $smtpMailer = new RecordingMailer(['to2@example.com']);
+        $sendEmail = new SymfonyMailerSendEmailWithFakeSmtp(new RecordingMailer, $smtpMailer);
+
+        $this->assertSame(4, $sendEmail->execute($this->emailToFourRecipients(), 2, $this->smtpConfiguration()));
+        $this->assertSame(
+            [['to1@example.com'], ['to2@example.com'], ['cc@example.com'], ['bcc@example.com'], ['to2@example.com']],
+            $smtpMailer->envelopes()
+        );
+    }
+
+    private function emailToFourRecipients(): Email
+    {
+        return new Email(
+            'SUBJECT',
+            'BODY',
+            new EmailAddress('from@example.com'),
+            [new EmailAddress('to1@example.com'), new EmailAddress('to2@example.com')],
+            [new EmailAddress('cc@example.com')],
+            [new EmailAddress('bcc@example.com')]
+        );
+    }
+
+    private function smtpConfiguration(): SmtpConfiguration
+    {
+        return new SmtpConfiguration('smtp.example.com', 587, 'username', 'password');
+    }
+
     /** @test */
     public function testItCreatesSmtpConfiguredMailer()
     {
@@ -204,5 +287,24 @@ class SymfonyMailerSendEmailTest extends TestCase
             'no at sign' => ['ThisIsNotEmailAddressAtAll'],
             'no dot in domain' => ['ThisIsNot@EmailAddress@AtAll'],
         ];
+    }
+}
+
+/**
+ * SmtpConfiguration から作る Mailer を差し替える
+ */
+class SymfonyMailerSendEmailWithFakeSmtp extends SymfonyMailerSendEmail
+{
+    private MailerInterface $smtpMailer;
+
+    public function __construct(MailerInterface $defaultMailer, MailerInterface $smtpMailer, bool $ignoresSmtpConfiguration = false)
+    {
+        parent::__construct($defaultMailer, $ignoresSmtpConfiguration);
+        $this->smtpMailer = $smtpMailer;
+    }
+
+    protected function smtpConfiguredMailer(SmtpConfiguration $smtpConfiguration): MailerInterface
+    {
+        return $this->smtpMailer;
     }
 }
