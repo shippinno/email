@@ -58,7 +58,7 @@ $sendEmail->execute(new Email(...), 3, new SmtpConfiguration('smtp.example.com',
 
 Symfony Mailer rejects non RFC compliant email addresses (e.g. `email.@example.com`) by default.
 
-`SymfonyMailerSendEmail` disables the email address validation of `Symfony\Component\Mime\Address` when it is instantiated, so that such addresses (e.g. Japanese mobile carrier addresses) can be sent to. Note that this affects every `Address` in the process, since the validator is a static property.
+`SymfonyMailerSendEmail` relaxes the email address validation of `Symfony\Component\Mime\Address` when it is instantiated, so that such addresses (e.g. Japanese mobile carrier addresses) can be sent to. Totally wrong addresses (e.g. `ThisIsNotEmailAddressAtAll`) are still rejected: an address must match `/^.+\@\S+\.\S+$/`. Note that this affects every `Address` in the process, since the validator is a static property.
 
 #### `EmailAddress` object
 
