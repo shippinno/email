@@ -17,13 +17,18 @@ use Egulias\EmailValidator\Validation\EmailValidation;
 use ReflectionProperty;
 use DateTimeImmutable;
 use Symfony\Component\Mailer\Envelope;
-use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\Email as MimeEmail;
 
 class SymfonyMailerSendEmail extends SendEmail
 {
+    /**
+     * SMTP サーバーが RCPT TO で宛先を拒否するときの応答コード
+     */
+    private const RECIPIENT_REJECTION_CODES = [450, 451, 452, 550, 551, 552, 553];
+
     /**
      * @var MailerInterface
      */
@@ -136,12 +141,11 @@ class SymfonyMailerSendEmail extends SendEmail
         foreach ($recipients as $index => $recipient) {
             try {
                 $mailer->send($message, new Envelope($sender, [new Address($recipient)]));
-            } catch (UnexpectedResponseException $e) {
-                // サーバーが応答を返した失敗（RCPT TO の拒否など）は、その宛先だけの失敗として次の宛先に進む。
-                // 421 はサーバーが接続を切るので、接続の失敗と同じに扱う。
-                // UnexpectedResponseException がない古い Symfony では下の Throwable に落ち、最初の失敗で残りを打ち切る（安全側）
+            } catch (TransportExceptionInterface $e) {
+                // RCPT TO の拒否の応答コードなら、その宛先だけの失敗として次の宛先に進む。
+                // 接続直後の拒否（554 など）や 421 は残りの宛先でも同じなので、下と同じく打ち切る
                 $lastError = $e;
-                if (421 !== $e->getCode()) {
+                if (in_array($e->getCode(), self::RECIPIENT_REJECTION_CODES, true)) {
                     $failedRecipients[] = $recipient;
                     continue;
                 }
