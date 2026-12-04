@@ -6,6 +6,7 @@ use Exception;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
 use ReflectionClass;
 use Shippinno\Email\EmailNotSentException;
 use Shippinno\Email\SmtpConfiguration;
@@ -129,6 +130,27 @@ class SymfonyMailerSendEmailTest extends TestCase
         $this->assertSame(4, $sendEmail->execute($email));
     }
 
+    public function testItLogsOnlyNumberOfRecipientsIfSent()
+    {
+        $email = new Email(
+            'SECRET SUBJECT',
+            'SECRET BODY',
+            new EmailAddress('from@example.com'),
+            [new EmailAddress('to@example.com')],
+            [new EmailAddress('cc@example.com')]
+        );
+        $mailer = Mockery::mock(MailerInterface::class);
+        $mailer->shouldReceive('send')->once();
+        $logger = new RecordingLogger;
+        $sendEmail = new SymfonyMailerSendEmail($mailer, false, $logger);
+
+        $sendEmail->execute($email);
+
+        $this->assertSame([
+            ['debug', 'An email was successfully sent.', ['recipient_count' => 2]],
+        ], $logger->records);
+    }
+
     /** @test */
     public function testItCreatesSmtpConfiguredMailer()
     {
@@ -182,5 +204,15 @@ class SymfonyMailerSendEmailTest extends TestCase
             'no at sign' => ['ThisIsNotEmailAddressAtAll'],
             'no dot in domain' => ['ThisIsNot@EmailAddress@AtAll'],
         ];
+    }
+}
+
+class RecordingLogger extends AbstractLogger
+{
+    public array $records = [];
+
+    public function log($level, string|\Stringable $message, array $context = []): void
+    {
+        $this->records[] = [$level, (string) $message, $context];
     }
 }
