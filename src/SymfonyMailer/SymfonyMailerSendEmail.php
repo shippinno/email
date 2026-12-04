@@ -15,6 +15,7 @@ use Throwable;
 use Egulias\EmailValidator\EmailValidator;
 use Egulias\EmailValidator\Validation\EmailValidation;
 use ReflectionProperty;
+use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\Email as MimeEmail;
@@ -63,12 +64,8 @@ class SymfonyMailerSendEmail extends SendEmail
     /**
      * {@inheritdoc}
      */
-    protected function doExecute(Email $email, SmtpConfiguration $smtpConfiguration = null): int
+    protected function doExecute(Email $email, ?SmtpConfiguration $smtpConfiguration = null, ?array $recipients = null): int
     {
-        $mailer = $this->defaultMailer;
-        if (false === $this->ignoresSmtpConfiguration && null !== $smtpConfiguration) {
-            $mailer = $this->smtpConfiguredMailer($smtpConfiguration);
-        }
         $message = (new MimeEmail)
             ->subject($email->subject())
             ->from($email->from()->emailAddress())
@@ -86,18 +83,58 @@ class SymfonyMailerSendEmail extends SendEmail
             $message->attach($attachment->content(), $attachment->fileName(), $attachment->mimeType());
         }
 
-        try {
-            $mailer->send($message);
+        if (false === $this->ignoresSmtpConfiguration && null !== $smtpConfiguration) {
+            $recipientCount = $this->sendToEachRecipient(
+                $this->smtpConfiguredMailer($smtpConfiguration),
+                $message,
+                new Address($email->from()->emailAddress()),
+                $recipients ?? $this->recipientsOf($email)
+            );
+        } else {
+            try {
+                $this->defaultMailer->send($message);
+            } catch (Throwable $e) {
+                throw new EmailNotSentException([], $e);
+            }
             $recipientCount = $this->countRecipientsOfEmail($email);
-            // 宛先・件名・本文は個人情報を含みうるので、ログには件数だけを残す
-            $this->logger->debug('An email was successfully sent.', [
-                'recipient_count' => $recipientCount,
-            ]);
-
-            return $recipientCount;
-        } catch (Throwable $e) {
-            throw new EmailNotSentException([], $e);
         }
+
+        // 宛先・件名・本文は個人情報を含みうるので、ログには件数だけを残す
+        $this->logger->debug('An email was successfully sent.', [
+            'recipient_count' => $recipientCount,
+        ]);
+
+        return $recipientCount;
+    }
+
+    /**
+     * SMTP では 1 件の宛先が RCPT TO で拒否されると Symfony Mailer は全員への送信を中断するので、宛先ごとに封筒を分けて送る。
+     * ヘッダー（To・Cc）は元のメールのまま。
+     *
+     * @param MailerInterface $mailer
+     * @param MimeEmail $message
+     * @param Address $sender
+     * @param string[] $recipients
+     * @return int
+     * @throws EmailNotSentException 送れなかった宛先を recipients() に入れる
+     */
+    private function sendToEachRecipient(MailerInterface $mailer, MimeEmail $message, Address $sender, array $recipients): int
+    {
+        $failedRecipients = [];
+        $lastError = null;
+        foreach ($recipients as $recipient) {
+            try {
+                $mailer->send($message, new Envelope($sender, [new Address($recipient)]));
+            } catch (Throwable $e) {
+                $failedRecipients[] = $recipient;
+                $lastError = $e;
+            }
+        }
+        if (count($failedRecipients) > 0) {
+            throw new EmailNotSentException($failedRecipients, $lastError);
+        }
+
+        return count($recipients);
     }
 
     /**
