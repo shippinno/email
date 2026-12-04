@@ -6,9 +6,9 @@ use Exception;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\AbstractLogger;
 use ReflectionClass;
 use Shippinno\Email\EmailNotSentException;
+use Shippinno\Email\RecordingLogger;
 use Shippinno\Email\SmtpConfiguration;
 use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\MailerInterface;
@@ -204,15 +204,5 @@ class SymfonyMailerSendEmailTest extends TestCase
             'no at sign' => ['ThisIsNotEmailAddressAtAll'],
             'no dot in domain' => ['ThisIsNot@EmailAddress@AtAll'],
         ];
-    }
-}
-
-class RecordingLogger extends AbstractLogger
-{
-    public array $records = [];
-
-    public function log($level, string|\Stringable $message, array $context = []): void
-    {
-        $this->records[] = [$level, (string) $message, $context];
     }
 }

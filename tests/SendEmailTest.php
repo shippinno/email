@@ -3,7 +3,7 @@
 namespace Shippinno\Email;
 
 use PHPUnit\Framework\TestCase;
-use Psr\Log\AbstractLogger;
+use RuntimeException;
 use Tanigami\ValueObjects\Web\Email;
 use Tanigami\ValueObjects\Web\EmailAddress;
 
@@ -26,7 +26,7 @@ class SendEmailTest extends TestCase
         }
     }
 
-    public function testItLogsOnlyCauseWhenGivingUp()
+    public function testItLogsOnlyClassAndCodeOfCauseWhenGivingUp()
     {
         $email = new Email(
             'SECRET SUBJECT',
@@ -34,14 +34,20 @@ class SendEmailTest extends TestCase
             new EmailAddress('from@example.com'),
             [new EmailAddress('to@example.com')]
         );
-        $logger = new GiveUpRecordingLogger;
-        $sendEmail = new FailingSendEmail($logger);
+        // SMTP サーバーの応答には宛先アドレスが入りうる
+        $cause = new RuntimeException('550 5.1.1 <to@example.com>: Recipient address rejected', 550);
+        $logger = new RecordingLogger;
+        $sendEmail = new RejectedSendEmail($cause, $logger);
         try {
             $sendEmail->execute($email, 2);
             $this->fail('EmailNotSentException was not thrown.');
         } catch (EmailNotSentException $e) {
+            $this->assertSame($cause, $e->getPrevious());
             $this->assertSame([
-                ['debug', 'Gave up sending an email after reattempting 2 times.', ['exception' => $e]],
+                ['debug', 'Gave up sending an email after reattempting 2 times.', [
+                    'exception_class' => RuntimeException::class,
+                    'code' => 550,
+                ]],
             ], $logger->records);
         }
     }
@@ -72,12 +78,18 @@ class FailingSendEmail extends SendEmail
     }
 }
 
-class GiveUpRecordingLogger extends AbstractLogger
+class RejectedSendEmail extends SendEmail
 {
-    public array $records = [];
+    private RuntimeException $cause;
 
-    public function log($level, string|\Stringable $message, array $context = []): void
+    public function __construct(RuntimeException $cause, RecordingLogger $logger)
     {
-        $this->records[] = [$level, (string) $message, $context];
+        parent::__construct($logger);
+        $this->cause = $cause;
+    }
+
+    protected function doExecute(Email $email, SmtpConfiguration $smtpConfiguration = null): int
+    {
+        throw new EmailNotSentException([], $this->cause);
     }
 }
