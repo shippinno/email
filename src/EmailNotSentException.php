@@ -21,7 +21,7 @@ class EmailNotSentException extends Exception
     {
         $this->recipients = is_null($recipients) ? [] : $recipients;
         $message = 'Failed to send email.';
-        if (count($recipients) > 0) {
+        if (count($this->recipients) > 0) {
             $message .= ' Recipients: ' . implode(', ', $this->recipients());
         }
         parent::__construct($message, 0, $previous);

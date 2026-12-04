@@ -1,19 +1,25 @@
 {
     "name": "shippinno/email",
     "type": "library",
+    "repositories": [
+        {
+            "type": "vcs",
+            "url": "git@github.com:shippinno/value-objects-php.git",
+            "no-api": true
+        }
+    ],
     "require": {
-        "php": ">=7.1",
-        "swiftmailer/swiftmailer": "^5.3|^6.0",
-        "tanigami/value-objects": "^0.4.6",
-        "psr/log": "^1.0",
-        "egulias/email-validator": "^2.1"
+        "php": "^8.3",
+        "symfony/mailer": "^5.3|^6.0|^7.0",
+        "tanigami/value-objects": "^1.0",
+        "psr/log": "^1.0|^2.0|^3.0",
+        "egulias/email-validator": "^3.0|^4.0"
     },
     "require-dev": {
-        "phpunit/phpunit": "^7.4",
-        "mockery/mockery": "^1.2"
+        "mockery/mockery": "^1.6",
+        "phpunit/phpunit": "^10.1"
     },
     "autoload": {
-        "files": ["src/SwiftMailer/functions_include.php"],
         "psr-4": {
             "Shippinno\\Email\\": "src/"
         }

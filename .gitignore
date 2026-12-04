@@ -4,3 +4,4 @@
 /phpunit.xml
 .idea
 .DS_Store
+/.phpunit.cache/

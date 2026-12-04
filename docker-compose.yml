@@ -1,0 +1,10 @@
+# docker/php83 は shippinno/shippinno-php7.4 の docker/php83（feature/php83-laravel11 のコミット ad52754）をそのまま写したもの。
+# 本体の 8.3 環境と差が出ないよう、ここだけで書き換えず、本体側の変更に合わせて写し直す。
+services:
+  php:
+    build:
+      context: ./docker/php83
+      dockerfile: Dockerfile
+    volumes:
+      - .:/var/www/html
+    working_dir: /var/www/html
