@@ -54,7 +54,8 @@ class SymfonyMailerSendEmail extends SendEmail
         $reflection->setValue(null, new class extends EmailValidator {
             public function isValid(string $email, EmailValidation $emailValidation): bool
             {
-                return true;
+                // v1 の NonRFCEmailValidator と同じ規則。キャリアメールなど RFC 非準拠のアドレスは通し、明らかに不正なものは拒否する
+                return substr_count($email, '@') >= 1 && preg_match('/^.+\@\S+\.\S+$/', $email) === 1;
             }
         });
     }
